@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spettrogramma</title>
+<meta name="claude:search" content="Strumento che trasforma il suono del microfono o di un file audio in uno spettrogramma in bianco e nero: il tempo scorre da sinistra a destra, le frequenze salgono dal basso, l'intensità diventa luce. La traccia può essere effimera, fissata o consumata. Si regolano scala, frequenza massima, soglia, contrasto e grana, e si esporta in PNG ad alta risoluzione, anche trasparente, per la stampa.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Recursive:wght,MONO@300..800,0..1&display=swap" rel="stylesheet">
+<style>
+/* VOICE: strumento da laboratorio, asciutto, gemello del fonoautografo
+   IDEA: il foglio dove il suono si stende in tempo e frequenza
+   PICTURE: il foglio nero con lo spettro bianco che si accumula dal vivo
+   COLOUR and TYPE: solo bianco e nero con un grigio di servizio; Recursive, mono per i numeri
+   LAYOUT: foglio grande in alto, pannelli di controllo in griglia sotto */
+:root{color-scheme:dark;--bg:#0a0a0a;--ink:#f2f2f2;--mute:#8c8c8c;--line:#2b2b2b;--panel:#121212}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Recursive",system-ui,sans-serif;font-variation-settings:"MONO" 0;overflow-x:clip}
+.band{padding:clamp(16px,3vw,32px) max(4vw,16px)}
+.mono{font-variation-settings:"MONO" 1;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1400px;margin:0 auto}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:6px 24px;margin-bottom:14px}
+h1{font-size:clamp(32px,5vw,48px);font-weight:800;letter-spacing:-.01em;line-height:1.05;margin:0}
+.top p{margin:0;color:var(--mute);font-size:16px}
+.fig{position:relative;margin:0 auto;max-width:100%;background:#161616;border:1px solid var(--line)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.readout{display:flex;flex-wrap:wrap;gap:6px 22px;align-items:center;padding:10px 2px 0;font-size:14px;color:var(--mute)}
+.readout b{color:var(--ink);font-weight:500;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:#444;display:inline-block;margin-right:7px;vertical-align:middle}
+.dot.on{background:#fff;box-shadow:0 0 0 3px #ffffff33}
+.sample{font-size:13px;color:var(--mute);margin:6px 2px 0}
+</style>
+<header class="band" style="padding-bottom:0">
+  <div class="wrap">
+    <div class="top">
+      <h1>Spettrogramma</h1>
+      <p>Il suono steso in tempo e frequenza</p>
+    </div>
+    <div class="fig" id="fig"><canvas id="cv"></canvas></div>
+    <div class="readout">
+      <span><span class="dot" id="dot"></span><b id="state">Fermo</b></span>
+      <span>Tempo <b class="mono" id="time">0,0 s</b></span>
+      <span>Foglio <b class="mono" id="fill">0%</b></span>
+      <span>Passaggi <b class="mono" id="pass">0</b></span>
+      <span>Picco <b class="mono" id="peak">–</b></span>
+    </div>
+    <p class="sample" id="sampleNote">Lo spettro all'apertura è un esempio sintetico. Premi Cancella per un foglio pulito.</p>
+  </div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+@media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}}
+.plate{border:1px solid var(--line);background:var(--panel);padding:16px}
+.plate h2{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 12px;letter-spacing:.02em}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button,.filebtn{font:500 16px "Recursive",sans-serif;min-height:44px;padding:0 16px;border:1px solid #444;background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;border-radius:0}
+button:hover,.filebtn:hover{border-color:#aaa}
+button:focus-visible,.filebtn:focus-within,input:focus-visible,select:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button.main{background:#fff;color:#000;border-color:#fff}
+button:disabled{opacity:.35;cursor:default}
+.filebtn{position:relative}.filebtn input{position:absolute;width:1px;height:1px;opacity:0}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid #444}
+.seg button{border:0;border-right:1px solid #444;min-height:52px;flex-direction:column;line-height:1.15;padding:6px 4px}
+.seg button:last-child{border-right:0}
+.seg button small{font-size:12px;color:var(--mute);font-weight:400}
+.seg button[aria-pressed=true]{background:#fff;color:#000}
+.seg button[aria-pressed=true] small{color:#444}
+.desc{font-size:14px;color:var(--mute);margin:10px 0 0;min-height:3em}
+.row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 4.6em;align-items:center;gap:10px}
+.row label{font-size:15px}
+.row output{text-align:right;color:var(--mute);white-space:nowrap;font-size:14px}
+input[type=range]{width:100%;accent-color:#fff;height:44px;margin:0}
+select{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#000;color:var(--ink);border:1px solid #444;padding:0 10px;border-radius:0}
+.chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
+.chk input{width:20px;height:20px;accent-color:#fff}
+.msg{max-width:1400px;margin:0 auto 14px;font-size:15px;color:var(--ink);min-height:1.5em}
+.msg.warn{color:#ffb4a8}
+</style>
+<main class="band" style="padding-top:18px">
+  <p class="msg wrap" id="msg">Premi "Ascolta il microfono" e parla, canta o fischia vicino al dispositivo.</p>
+  <div class="wrap grid">
+    <div class="plate">
+      <h2>Sorgente</h2>
+      <div class="btns">
+        <button class="main" id="mic">Ascolta il microfono</button>
+        <label class="filebtn">Carica un audio<input type="file" id="file" accept="audio/*"></label>
+        <button id="stop" disabled>Ferma</button>
+        <button id="clear">Cancella</button>
+      </div>
+      <div class="row" style="margin-top:12px"><label for="floor">Soglia</label><input type="range" id="floor" min="-130" max="-30" value="-100"><output class="mono" id="floorV"></output></div>
+      <div class="row"><label for="range">Gamma</label><input type="range" id="range" min="20" max="110" value="65"><output class="mono" id="rangeV"></output></div>
+      <div class="row"><label for="gam">Contrasto</label><input type="range" id="gam" min="3" max="30" value="12"><output class="mono" id="gamV"></output></div>
+    </div>
+
+    <div class="plate">
+      <h2>Stato della traccia</h2>
+      <div class="seg" role="group" aria-label="Stato della traccia">
+        <button data-mode="eff" aria-pressed="false">Effimera<small>svanisce</small></button>
+        <button data-mode="fix" aria-pressed="true">Fissata<small>resta</small></button>
+        <button data-mode="con" aria-pressed="false">Consumata<small>si degrada</small></button>
+      </div>
+      <p class="desc" id="desc"></p>
+    </div>
+
+    <div class="plate">
+      <h2>Esporta</h2>
+      <div class="btns">
+        <button class="main" id="png">PNG alta risoluzione</button>
+      </div>
+      <label class="chk" style="margin-top:8px"><input type="checkbox" id="transp"> Sfondo trasparente</label>
+      <label class="chk"><input type="checkbox" id="axes"> Scale di tempo e frequenza</label>
+      <p class="desc mono" id="expInfo" style="min-height:0;margin-top:4px"></p>
+      <p class="desc" style="min-height:0;margin-top:4px">Con lo sfondo trasparente l'intensità diventa trasparenza: il PNG si appoggia su qualsiasi fondo in InDesign.</p>
+    </div>
+
+    <div class="plate" style="grid-column:1/-1">
+      <h2>Foglio</h2>
+      <div class="grid" style="gap:4px 24px">
+        <div class="row"><label for="fmt">Formato</label><select id="fmt" style="grid-column:2/4"></select></div>
+        <div class="row"><label for="inv">Colori</label><select id="inv" style="grid-column:2/4"><option value="0">Bianco su nero</option><option value="1">Nero su bianco</option></select></div>
+        <div class="row"><label for="scale">Scala</label><select id="scale" style="grid-column:2/4"><option value="log">Logaritmica (come l'orecchio)</option><option value="lin">Lineare</option></select></div>
+        <div class="row"><label for="fft">Risoluzione</label><select id="fft" style="grid-column:2/4"><option value="1024">Bassa, più nitida nel tempo</option><option value="2048" selected>Media</option><option value="4096">Alta, più nitida in frequenza</option><option value="8192">Molto alta</option></select></div>
+        <div class="row"><label for="dur">Durata foglio</label><input type="range" id="dur" min="2" max="120" value="12"><output class="mono" id="durV"></output></div>
+        <div class="row"><label for="fmax">Freq. massima</label><input type="range" id="fmax" min="10" max="200" value="80"><output class="mono" id="fmaxV"></output></div>
+        <div class="row"><label for="grain">Grana</label><input type="range" id="grain" min="0" max="100" value="0"><output class="mono" id="grainV"></output></div>
+      </div>
+      <p class="desc" style="min-height:0">Soglia, gamma, contrasto, colori e grana ridisegnano anche quello che è già sul foglio. Formato, scala, risoluzione, durata e frequenza ripartono da un foglio pulito.</p>
+    </div>
+  </div>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const fig=$('fig'),cv=$('cv'),ctx=cv.getContext('2d');
+const FORMATS=[
+  {id:'a4l',label:'A4 orizzontale',w:3508,h:2480,mm:[297,210]},
+  {id:'a4p',label:'A4 verticale',w:2480,h:3508,mm:[210,297]},
+  {id:'a3l',label:'A3 orizzontale',w:4961,h:3508,mm:[420,297]},
+  {id:'a3p',label:'A3 verticale',w:3508,h:4961,mm:[297,420]},
+  {id:'sq',label:'Quadrato',w:3000,h:3000,mm:null},
+  {id:'169',label:'16:9 schermo',w:3840,h:2160,mm:null}
+];
+const DESC={
+  eff:'Lo spettro svanisce qualche secondo dopo essere stato scritto. Arrivato in fondo, ricomincia da sinistra.',
+  fix:'Lo spettro resta sul foglio. Quando il foglio è pieno la registrazione si ferma.',
+  con:'A ogni passaggio completo il foglio vecchio si sfoca, si sposta e sbiadisce, e il nuovo suono si scrive sopra.'
+};
+const ROWS=512,FADE=4000,DBMIN=-140,DBSPAN=140,FMIN=40;
+const opt={mode:'fix',floor:-100,range:65,gam:1.2,inv:false,fmt:FORMATS[0],transp:false,axes:false,scale:'log',fft:2048,dur:12,fmax:8000,grain:0};
+let COLS=0,CPS=60,data,colT,dc=document.createElement('canvas'),dctx=dc.getContext('2d'),lut=new Uint8ClampedArray(256);
+let head=0,colAcc=0,passes=0,elapsed=0,full=false,written=0,rowMap=null,mapSr=0,mapFft=0;
+let W=0,H=0,dpr=1,geo={x:0,y:0,w:0,h:0};
+let actx=null,analyser=null,srcNode=null,stream=null,running=false,lastT=0,fbuf=null,fadeAllUntil=0,needRecolor=false;
+
+// ---- dati del foglio ----
+function alloc(){
+  CPS=Math.min(60,4000/opt.dur);COLS=Math.max(60,Math.round(opt.dur*CPS));
+  data=new Uint8Array(COLS*ROWS);colT=new Float64Array(COLS);
+  dc.width=COLS;dc.height=ROWS;head=0;colAcc=0;passes=0;elapsed=0;full=false;written=0;rowMap=null;
+  buildLut();recolorAll();
+}
+function buildLut(){
+  for(let v=0;v<256;v++){
+    const db=DBMIN+v/255*DBSPAN;
+    let t=(db-opt.floor)/opt.range;t=t<0?0:t>1?1:t;
+    lut[v]=Math.round(Math.pow(t,opt.gam)*255);
+  }
+}
+function colorOf(b){return opt.inv?255-b:b}
+function paintCols(img,c0,n,now){
+  const d=img.data;
+  for(let i=0;i<n;i++){
+    const c=(c0+i)%COLS;let f=1;
+    if(opt.mode==='eff'||now<fadeAllUntil){
+      const age=now-colT[c];f=opt.mode==='eff'?1-age/FADE:Math.max(0,(fadeAllUntil-now)/1500);
+      if(f<=0){f=0;data.fill(0,c*ROWS,c*ROWS+ROWS)}
+    }
+    for(let r=0;r<ROWS;r++){
+      const g=colorOf(Math.round(lut[data[c*ROWS+r]]*f));
+      const p=((ROWS-1-r)*n+i)*4;d[p]=d[p+1]=d[p+2]=g;d[p+3]=255;
+    }
+  }
+}
+function recolorAll(){
+  const img=dctx.createImageData(COLS,ROWS);paintCols(img,0,COLS,performance.now());dctx.putImageData(img,0,0);
+}
+function recolorRange(c0,n){
+  n=Math.min(n,COLS);
+  if(c0+n<=COLS){const img=dctx.createImageData(n,ROWS);paintCols(img,c0,n,performance.now());dctx.putImageData(img,c0,0)}
+  else{const a=COLS-c0;recolorRange(c0,a);recolorRange(0,n-a)}
+}
+
+// mappa righe → intervalli di bin FFT
+function buildMap(sr,fft){
+  const binHz=sr/fft,nb=fft/2,fmax=Math.min(opt.fmax,sr/2);
+  rowMap=new Int32Array(ROWS*2);
+  for(let r=0;r<ROWS;r++){
+    const fa=opt.scale==='log'?FMIN*Math.pow(fmax/FMIN,r/ROWS):fmax*r/ROWS;
+    const fb=opt.scale==='log'?FMIN*Math.pow(fmax/FMIN,(r+1)/ROWS):fmax*(r+1)/ROWS;
+    let a=Math.floor(fa/binHz),b=Math.ceil(fb/binHz);
+    a=Math.max(1,Math.min(nb-1,a));b=Math.max(a+1,Math.min(nb,b));
+    rowMap[r*2]=a;rowMap[r*2+1]=b;
+  }
+  mapSr=sr;mapFft=fft;
+}
+function rowFromSpec(spec,sr,fft,out){
+  if(!rowMap||mapSr!==sr||mapFft!==fft)buildMap(sr,fft);
+  for(let r=0;r<ROWS;r++){
+    const a=rowMap[r*2],b=rowMap[r*2+1];let m=-Infinity;
+    if(b-a<=1){
+      // interpolazione per le righe più strette di un bin
+      const fmax=Math.min(opt.fmax,sr/2);
+      const f=opt.scale==='log'?FMIN*Math.pow(fmax/FMIN,(r+.5)/ROWS):fmax*(r+.5)/ROWS;
+      const x=f/(sr/fft),i=Math.floor(x),t=x-i;
+      m=(spec[i]??-200)*(1-t)+(spec[i+1]??-200)*t;
+    }else for(let k=a;k<b;k++)if(spec[k]>m)m=spec[k];
+    let v=Math.round((m-DBMIN)/DBSPAN*255);out[r]=v<0?0:v>255?255:v;
+  }
+}
+const colBuf=new Uint8Array(ROWS);
+function writeColumns(spec,sr,fft,dt){
+  if(full)return;
+  rowFromSpec(spec,sr,fft,colBuf);
+  colAcc+=dt*CPS;
+  const now=performance.now();
+  const start=head;let n=0;
+  while(colAcc>=1){
+    colAcc-=1;
+    const off=head*ROWS;
+    if(opt.mode==='con')for(let r=0;r<ROWS;r++)data[off+r]=Math.max(colBuf[r],data[off+r]);
+    else data.set(colBuf,off);
+    colT[head]=now;head++;n++;written=Math.min(COLS,written+1);
+    if(head>=COLS){
+      recolorRange(start,n);n=0;
+      passes++;head=0;
+      if(opt.mode==='fix'){full=true;head=COLS-1;stopAll();say('Foglio pieno. Puoi esportarlo, oppure cancellarlo e ricominciare.');updRead();return}
+      if(opt.mode==='con'){degrade();recolorAll()}
+      return writeColumns(spec,sr,fft,colAcc/CPS-colAcc/CPS);
+    }
+  }
+  if(n)recolorRange(start,n);
+}
+
+// ---- consumo: la copia della copia ----
+function degrade(){
+  const src=data,out=new Uint8Array(src.length);
+  const sx=Math.round((Math.random()-.5)*6),sy=Math.round((Math.random()-.5)*6);
+  for(let c=0;c<COLS;c++)for(let r=0;r<ROWS;r++){
+    let s=0,k=0;
+    for(let dc_=-1;dc_<=1;dc_++)for(let dr=-2;dr<=2;dr++){
+      const cc=c+dc_-sx,rr=r+dr-sy;
+      if(cc>=0&&cc<COLS&&rr>=0&&rr<ROWS){s+=src[cc*ROWS+rr];k++}
+    }
+    let v=k?s/k:0;
+    v=v-10+ (Math.random()-.5)*14;
+    out[c*ROWS+r]=v<0?0:v>255?255:v;
+  }
+  // pezzi persi
+  for(let i=0;i<4;i++){if(Math.random()<.6){const c0=Math.floor(Math.random()*COLS),w=2+Math.floor(Math.random()*COLS*0.02);for(let c=c0;c<Math.min(COLS,c0+w);c++)out.fill(0,c*ROWS,c*ROWS+ROWS)}}
+  data.set(out);
+}
+
+// ---- grana: polvere, vaiolature, graffi ----
+const TILE=512,TILE_U=160;let tiles=null,scratches=[];
+const colors=()=>opt.inv?{bg:'#ffffff',ink:'#000000'}:{bg:'#000000',ink:'#ffffff'};
+function makeTiles(){
+  const col=colors();
+  const mk=(dens,blobs,hex)=>{
+    const t=document.createElement('canvas');t.width=t.height=TILE;const g=t.getContext('2d');
+    const v=parseInt(hex.slice(1,3),16);
+    const img=g.createImageData(TILE,TILE),d=img.data;
+    for(let i=0;i<d.length;i+=4){if(Math.random()<dens){d[i]=d[i+1]=d[i+2]=v;d[i+3]=60+Math.random()*195}}
+    g.putImageData(img,0,0);g.fillStyle=hex;
+    for(let i=0;i<blobs;i++){g.globalAlpha=0.3+Math.random()*0.7;g.beginPath();g.arc(Math.random()*TILE,Math.random()*TILE,0.6+Math.random()*1.8,0,7);g.fill()}
+    return t;
+  };
+  const mo=document.createElement('canvas');mo.width=mo.height=48;const mg=mo.getContext('2d'),mi=mg.createImageData(48,48);
+  const iv=parseInt(col.ink.slice(1,3),16);
+  for(let i=0;i<mi.data.length;i+=4){mi.data[i]=mi.data[i+1]=mi.data[i+2]=iv;mi.data[i+3]=Math.random()**3*255}
+  mg.putImageData(mi,0,0);
+  tiles={ink:mk(0.025,90,col.ink),pit:mk(0.09,260,col.bg),mot:mo};
+}
+function makeScratches(){
+  scratches=[];
+  for(let i=0;i<7;i++){
+    const x=Math.random(),y=Math.random(),a=(Math.random()-.5)*0.5+(Math.random()<.5?0:Math.PI/2),L=0.06+Math.random()*0.4;
+    scratches.push([x,y,x+Math.cos(a)*L,y+Math.sin(a)*L*1.4,Math.random()*0.03-0.015,0.2+Math.random()*0.5]);
+  }
+}
+function grainOverlay(c,g,transp){
+  const gr=opt.grain;if(gr<=0)return;
+  if(!tiles)makeTiles();
+  const s=g.w/1000,col=colors();
+  c.save();c.beginPath();c.rect(g.x,g.y,g.w,g.h);c.clip();
+  const pit=c.createPattern(tiles.pit,'repeat');pit.setTransform(new DOMMatrix().translate(g.x,g.y).scale(s*TILE_U/TILE));
+  c.globalCompositeOperation=transp?'destination-out':'source-over';
+  c.globalAlpha=Math.min(1,gr*0.9);c.fillStyle=pit;c.fillRect(g.x,g.y,g.w,g.h);
+  c.globalCompositeOperation='source-over';
+  const ink=c.createPattern(tiles.ink,'repeat');ink.setTransform(new DOMMatrix().translate(g.x+37*s,g.y+11*s).scale(s*TILE_U/TILE));
+  c.globalAlpha=Math.min(1,gr*0.8);c.fillStyle=ink;c.fillRect(g.x,g.y,g.w,g.h);
+  c.imageSmoothingEnabled=true;c.globalAlpha=gr*0.10;c.drawImage(tiles.mot,g.x,g.y,g.w,g.h);
+  c.strokeStyle=col.ink;c.lineCap='round';
+  for(const [x1,y1,x2,y2,bend,w] of scratches){
+    c.globalAlpha=gr*0.22;c.lineWidth=Math.max(0.5,w*s);c.beginPath();
+    const X=x=>g.x+x*g.w,Y=y=>g.y+y*g.h;
+    c.moveTo(X(x1),Y(y1));c.quadraticCurveTo(X((x1+x2)/2+bend),Y((y1+y2)/2+bend),X(x2),Y(y2));c.stroke();
+  }
+  c.restore();
+}
+
+// ---- scale di tempo e frequenza ----
+function fmtHz(f){return f>=1000?(f/1000).toString().replace('.',',')+' kHz':f+' Hz'}
+function drawAxes(c,g,fontPx){
+  const col=colors(),fmax=Math.min(opt.fmax,(actx?actx.sampleRate:44100)/2);
+  c.save();c.fillStyle=c.strokeStyle=col.ink;c.globalAlpha=0.85;
+  c.font=`400 ${fontPx}px "Recursive", sans-serif`;c.textAlign='right';c.textBaseline='middle';c.lineWidth=Math.max(1,fontPx/12);
+  const ticks=opt.scale==='log'?[50,100,200,500,1000,2000,5000,10000,20000]:(()=>{const st=fmax>12000?4000:fmax>6000?2000:fmax>2500?1000:500;const a=[];for(let f=0;f<=fmax;f+=st)a.push(f);return a})();
+  for(const f of ticks){
+    if(f>fmax||(opt.scale==='log'&&f<FMIN))continue;
+    const t=opt.scale==='log'?Math.log(f/FMIN)/Math.log(fmax/FMIN):f/fmax;
+    const y=g.y+g.h*(1-t);
+    c.beginPath();c.moveTo(g.x-fontPx*0.9,y);c.lineTo(g.x-fontPx*0.3,y);c.stroke();
+    c.fillText(fmtHz(f),g.x-fontPx*1.2,y);
+  }
+  c.textAlign='center';c.textBaseline='top';
+  const step=opt.dur<=6?1:opt.dur<=20?2:opt.dur<=60?5:10;
+  for(let s=0;s<=opt.dur+1e-6;s+=step){
+    const x=g.x+g.w*s/opt.dur;
+    c.beginPath();c.moveTo(x,g.y+g.h+fontPx*0.3);c.lineTo(x,g.y+g.h+fontPx*0.9);c.stroke();
+    c.fillText(s+' s',x,g.y+g.h+fontPx*1.2);
+  }
+  c.restore();
+}
+
+// ---- disegno a schermo ----
+function sizeFig(){const r=opt.fmt.w/opt.fmt.h;fig.style.aspectRatio=r.toFixed(4);fig.style.width=`min(100%, calc(70vh * ${r.toFixed(4)}))`}
+function sheetGeo(w,h,inner){
+  // margine del 4% come nel fonoautografo, più largo a sinistra se servono le scale
+  const m=w*0.04,ml=opt.axes?w*0.085:m,mb=opt.axes?Math.max(m,w*0.05):m;
+  return {x:inner.x+ml,y:inner.y+m,w:w-ml-m,h:h-m-mb};
+}
+function layout(){
+  const r=fig.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);
+  W=cv.width=Math.round(r.width*dpr);H=cv.height=Math.round(r.height*dpr);
+}
+function render(){
+  const pad=8*dpr,ar=opt.fmt.w/opt.fmt.h;
+  let sw=W-2*pad,sh=sw/ar;if(sh>H-2*pad){sh=H-2*pad;sw=sh*ar}
+  const sx=(W-sw)/2,sy=(H-sh)/2,col=colors();
+  ctx.clearRect(0,0,W,H);ctx.fillStyle=col.bg;ctx.fillRect(sx,sy,sw,sh);
+  geo=sheetGeo(sw,sh,{x:sx,y:sy});
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(dc,geo.x,geo.y,geo.w,geo.h);
+  grainOverlay(ctx,geo,false);
+  if(opt.axes)drawAxes(ctx,geo,Math.max(9*dpr,sw*0.012));
+  if(running&&!full){
+    const x=geo.x+geo.w*head/COLS;
+    ctx.fillStyle=col.ink;ctx.globalAlpha=.45;ctx.fillRect(x,geo.y,1.5*dpr,geo.h);ctx.globalAlpha=1;
+  }
+}
+function frame(){
+  requestAnimationFrame(frame);
+  const now=performance.now();
+  if(running&&analyser){
+    const dt=Math.min(0.1,(now-lastT)/1000);lastT=now;
+    if(dt>0){
+      analyser.getFloatFrequencyData(fbuf);
+      writeColumns(fbuf,actx.sampleRate,analyser.fftSize,dt);
+      let pk=-Infinity,pi=0;for(let i=2;i<fbuf.length;i++)if(fbuf[i]>pk){pk=fbuf[i];pi=i}
+      $('peak').textContent=pk>opt.floor+6?fmtHz(Math.round(pi*actx.sampleRate/analyser.fftSize)):'–';
+      elapsed+=dt;updRead();
+    }
+  }
+  if(needRecolor){needRecolor=false;recolorAll()}
+  else if(opt.mode==='eff')recolorRange((head-Math.ceil(FADE/1000*CPS)-4+COLS*4)%COLS,Math.ceil(FADE/1000*CPS)+4);
+  if(now<fadeAllUntil+50)recolorAll();
+  render();
+}
+function updRead(){
+  $('time').textContent=elapsed.toFixed(1).replace('.',',')+' s';
+  $('fill').textContent=Math.round((full?COLS:head)/COLS*100)+'%';
+  $('pass').textContent=passes;
+}
+
+// ---- audio ----
+async function ensureCtx(){
+  if(!actx)actx=new (window.AudioContext||window.webkitAudioContext)();
+  if(actx.state==='suspended')await actx.resume();
+  analyser=actx.createAnalyser();analyser.fftSize=opt.fft;analyser.smoothingTimeConstant=0.25;
+  fbuf=new Float32Array(analyser.frequencyBinCount);rowMap=null;
+}
+function startRun(label){
+  if(full){say('Il foglio è pieno. Cancella per ricominciare, oppure passa a Effimera o Consumata.',true);stopAll();return false}
+  running=true;lastT=performance.now();$('dot').classList.add('on');$('state').textContent=label;$('stop').disabled=false;return true;
+}
+function stopAll(){
+  running=false;
+  try{if(srcNode){srcNode.disconnect();if(srcNode.stop)srcNode.stop()}}catch(e){}
+  srcNode=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  $('dot').classList.remove('on');$('state').textContent='Fermo';$('stop').disabled=true;$('peak').textContent='–';
+}
+function say(t,warn){const m=$('msg');m.textContent=t;m.classList.toggle('warn',!!warn)}
+
+$('mic').addEventListener('click',async()=>{
+  stopAll();
+  try{
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no');
+    await ensureCtx();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
+    srcNode=actx.createMediaStreamSource(stream);srcNode.connect(analyser);
+    if(startRun('In ascolto'))say('In ascolto. Prova a fischiare: vedrai una linea sola e netta.');
+  }catch(e){
+    say('Il microfono non è disponibile. Dentro l\'anteprima di Claude è bloccato: apri la pagina dal suo indirizzo GitHub. Qui puoi comunque caricare un file audio.',true);
+  }
+});
+$('file').addEventListener('change',async ev=>{
+  const f=ev.target.files[0];if(!f)return;stopAll();
+  try{
+    await ensureCtx();
+    const audio=await actx.decodeAudioData(await f.arrayBuffer());
+    const src=actx.createBufferSource();src.buffer=audio;src.connect(analyser);analyser.connect(actx.destination);
+    const an=analyser;
+    src.onended=()=>{if(srcNode===src){stopAll();say('Fine del file.')}try{an.disconnect()}catch(e){}};
+    srcNode=src;
+    if(startRun('Riproduzione')){src.start();say('Sto scrivendo «'+f.name.slice(0,60)+'».')}
+  }catch(e){say('Non riesco a leggere questo file. Prova con un MP3 o un WAV.',true)}
+  ev.target.value='';
+});
+$('stop').addEventListener('click',()=>{stopAll();say('Fermato. Riprende dallo stesso punto del foglio.')});
+function clearSheet(){alloc();makeScratches();$('sampleNote').style.display='none';updRead()}
+$('clear').addEventListener('click',()=>{clearSheet();if(!running)say('Foglio pulito.')});
+
+// ---- comandi ----
+const fmtOut={floor:v=>v+' dB',range:v=>v+' dB',gam:v=>(v/10).toFixed(1).replace('.',','),dur:v=>v+' s',fmax:v=>fmtHz(v*100),grain:v=>v==0?'off':v+'%'};
+function bindRange(id,apply,live){
+  const el=$(id),out=$(id+'V');
+  el.addEventListener('input',()=>{out.textContent=fmtOut[id](el.value);if(live)apply(+el.value)});
+  el.addEventListener('change',()=>apply(+el.value));
+  out.textContent=fmtOut[id](el.value);
+}
+const relut=()=>{buildLut();needRecolor=true};
+bindRange('floor',v=>{opt.floor=v;relut()},true);
+bindRange('range',v=>{opt.range=v;relut()},true);
+bindRange('gam',v=>{opt.gam=v/10;relut()},true);
+bindRange('grain',v=>{opt.grain=v/100},true);
+bindRange('dur',v=>{opt.dur=v;clearSheet()},false);
+bindRange('fmax',v=>{opt.fmax=v*100;clearSheet()},false);
+$('scale').addEventListener('change',e=>{opt.scale=e.target.value;clearSheet()});
+$('fft').addEventListener('change',e=>{opt.fft=+e.target.value;if(analyser){analyser.fftSize=opt.fft;fbuf=new Float32Array(analyser.frequencyBinCount)}clearSheet()});
+$('fmt').innerHTML=FORMATS.map(f=>`<option value="${f.id}">${f.label}</option>`).join('');
+$('fmt').addEventListener('change',e=>{opt.fmt=FORMATS.find(f=>f.id===e.target.value);sizeFig();layout();clearSheet();expInfo()});
+$('inv').addEventListener('change',e=>{opt.inv=e.target.value==='1';tiles=null;needRecolor=true});
+$('transp').addEventListener('change',e=>opt.transp=e.target.checked);
+$('axes').addEventListener('change',e=>opt.axes=e.target.checked);
+function setMode(m,init){
+  const prev=opt.mode;opt.mode=m;$('desc').textContent=DESC[m];
+  document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
+  if(m!=='fix')full=false;
+  if(!init&&m==='eff'&&prev!=='eff'){const now=performance.now();colT.fill(now);}
+  needRecolor=true;
+}
+document.querySelectorAll('.seg button').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+function expInfo(){const f=opt.fmt;$('expInfo').textContent='PNG '+f.w+' × '+f.h+' px'+(f.mm?' (300 dpi, '+f.mm[0]+' × '+f.mm[1]+' mm)':'')}
+
+// ---- esportazione ----
+let dl=null;
+if(window.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
+async function save(blob,name){
+  if(dl){try{await dl.save({filename:name,data:blob});say('Salvato: '+name)}catch(e){say('Salvataggio annullato.',true)}return}
+  try{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},3000);say('Salvato: '+name)}
+  catch(e){say('Questo browser non permette di scaricare il file da qui.',true)}
+}
+function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+$('png').addEventListener('click',async()=>{
+  try{await document.fonts.load('400 40px "Recursive"')}catch(e){}
+  const f=opt.fmt,c=document.createElement('canvas');c.width=f.w;c.height=f.h;
+  const g=c.getContext('2d'),col=colors();
+  if(!opt.transp){g.fillStyle=col.bg;g.fillRect(0,0,f.w,f.h)}
+  const sg=sheetGeo(f.w,f.h,{x:0,y:0});
+  // la sorgente: la stessa matrice, ma in trasparenza se richiesto
+  let src=dc;
+  if(opt.transp){
+    src=document.createElement('canvas');src.width=COLS;src.height=ROWS;
+    const sc=src.getContext('2d'),img=sc.createImageData(COLS,ROWS),d=img.data,iv=opt.inv?0:255,now=performance.now();
+    for(let cI=0;cI<COLS;cI++){
+      let fa=1;if(opt.mode==='eff')fa=Math.max(0,1-(now-colT[cI])/FADE);
+      for(let r=0;r<ROWS;r++){const p=((ROWS-1-r)*COLS+cI)*4;d[p]=d[p+1]=d[p+2]=iv;d[p+3]=lut[data[cI*ROWS+r]]*fa}
+    }
+    sc.putImageData(img,0,0);
+  }
+  g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high';
+  g.drawImage(src,sg.x,sg.y,sg.w,sg.h);
+  grainOverlay(g,sg,opt.transp);
+  if(opt.axes)drawAxes(g,sg,f.w*0.012);
+  c.toBlob(b=>save(b,'spettrogramma-'+stamp()+'.png'),'image/png');
+});
+
+// ---- esempio all'apertura: piccola FFT per un segnale sintetico ----
+function fftMag(re,im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){let bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const ur=re[i+k],ui=im[i+k],vr=re[i+k+len/2]*cr-im[i+k+len/2]*ci,vi=re[i+k+len/2]*ci+im[i+k+len/2]*cr;
+      re[i+k]=ur+vr;im[i+k]=ui+vi;re[i+k+len/2]=ur-vr;im[i+k+len/2]=ui-vi;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+}
+function demo(){
+  const sr=44100,N=2048,spec=new Float32Array(N/2),re=new Float64Array(N),im=new Float64Array(N);
+  const syl=[[0.2,0.8,150],[1.0,1.7,175],[1.9,2.4,160],[2.7,3.6,200],[3.9,4.3,170],[4.6,5.6,135]];
+  const sig=t=>{let v=0;
+    for(const [a,b,fr] of syl){if(t>a&&t<b){const e=Math.sin(Math.PI*(t-a)/(b-a))**1.5,f0=fr*(1+0.06*Math.sin(t*8)),ph=fr*t-fr*0.06*Math.cos(t*8)/8;
+      for(let h=1;h<=14;h++){const form=Math.exp(-(((h*f0-700)/500)**2))+0.6*Math.exp(-(((h*f0-1800)/600)**2))+0.25*Math.exp(-(((h*f0-2800)/700)**2));v+=e*form*Math.sin(2*Math.PI*ph*h+h)/h**0.3}}}
+    if(t>6.1&&t<7.4){const p=(t-6.1)/1.3;v+=0.5*Math.sin(2*Math.PI*(1200*t+700*p*p*(t-6.1)))*Math.sin(Math.PI*p)} // fischio che sale
+    if(t>7.7&&t<8.0)v+=(Math.random()-.5)*0.8*(1-(t-7.7)/0.3);
+    return v+(Math.random()-.5)*0.003};
+  const dt=1/60;let t=0;
+  while(t<8.6){
+    for(let i=0;i<N;i++){const w=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));re[i]=sig(t-(N-i)/sr)*w;im[i]=0}
+    fftMag(re,im);
+    for(let k=0;k<N/2;k++){const m=Math.hypot(re[k],im[k])/N*2;spec[k]=20*Math.log10(m+1e-12)-22}
+    writeColumns(spec,sr,N,dt);t+=dt;elapsed+=dt;
+  }
+  rowMap=null;updRead();
+}
+
+makeScratches();sizeFig();layout();alloc();setMode('fix',true);expInfo();demo();recolorAll();
+const ro=new ResizeObserver(()=>layout());ro.observe(fig);
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
