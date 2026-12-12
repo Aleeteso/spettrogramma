@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spettrogramma</title>
-<meta name="claude:search" content="Strumento che trasforma il suono del microfono o di un file audio in uno spettrogramma in bianco e nero: il tempo scorre da sinistra a destra, le frequenze salgono dal basso, l'intensità diventa luce. La traccia può essere effimera, fissata o consumata. Si regolano scala, frequenza massima, soglia, contrasto e grana, e si esporta in PNG ad alta risoluzione, anche trasparente, per la stampa.">
+<meta name="claude:search" content="Strumento che trasforma il suono del microfono o di un file audio in uno spettrogramma in bianco e nero: il tempo scorre da sinistra a destra, le frequenze salgono dal basso, l'intensità diventa luce. Calcola la frequenza dominante della registrazione, può segnarla con una linea colorata e la scrive nel nome del file. Si esporta in PNG ad alta risoluzione, anche trasparente, per la stampa.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Recursive:wght,MONO@300..800,0..1&display=swap" rel="stylesheet">
@@ -12,7 +12,7 @@
 /* VOICE: strumento da laboratorio, asciutto, gemello del fonoautografo
    IDEA: il foglio dove il suono si stende in tempo e frequenza
    PICTURE: il foglio nero con lo spettro bianco che si accumula dal vivo
-   COLOUR and TYPE: solo bianco e nero con un grigio di servizio; Recursive, mono per i numeri
+   COLOUR and TYPE: solo bianco e nero con un grigio di servizio, un accento per la frequenza dominante; Recursive, mono per i numeri
    LAYOUT: foglio grande in alto, pannelli di controllo in griglia sotto */
 :root{color-scheme:dark;--bg:#0a0a0a;--ink:#f2f2f2;--mute:#8c8c8c;--line:#2b2b2b;--panel:#121212}
 *{box-sizing:border-box;min-width:0}
@@ -48,7 +48,8 @@ h1{font-size:clamp(32px,5vw,48px);font-weight:800;letter-spacing:-.01em;line-hei
       <span>Tempo <b class="mono" id="time">0,0 s</b></span>
       <span>Foglio <b class="mono" id="fill">0%</b></span>
       <span>Passaggi <b class="mono" id="pass">0</b></span>
-      <span>Picco <b class="mono" id="peak">–</b></span>
+      <span>Picco ora <b class="mono" id="peak">–</b></span>
+      <span>Dominante <b class="mono" id="domV">–</b></span>
     </div>
     <p class="sample" id="sampleNote">Lo spettro all'apertura è un esempio sintetico. Premi Cancella per un foglio pulito.</p>
   </div>
@@ -78,7 +79,8 @@ button:disabled{opacity:.35;cursor:default}
 .row label{font-size:15px}
 .row output{text-align:right;color:var(--mute);white-space:nowrap;font-size:14px}
 input[type=range]{width:100%;accent-color:#fff;height:44px;margin:0}
-select{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#000;color:var(--ink);border:1px solid #444;padding:0 10px;border-radius:0}
+select,input[type=text]{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#000;color:var(--ink);border:1px solid #444;padding:0 10px;border-radius:0}
+input[type=color]{width:100%;min-height:44px;background:#000;border:1px solid #444;padding:4px;border-radius:0;cursor:pointer}
 .chk{display:flex;align-items:center;gap:10px;min-height:44px;font-size:15px;cursor:pointer}
 .chk input{width:20px;height:20px;accent-color:#fff}
 .msg{max-width:1400px;margin:0 auto 14px;font-size:15px;color:var(--ink);min-height:1.5em}
@@ -98,6 +100,7 @@ select{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#0
       <div class="row" style="margin-top:12px"><label for="floor">Soglia</label><input type="range" id="floor" min="-130" max="-30" value="-100"><output class="mono" id="floorV"></output></div>
       <div class="row"><label for="range">Gamma</label><input type="range" id="range" min="20" max="110" value="65"><output class="mono" id="rangeV"></output></div>
       <div class="row"><label for="gam">Contrasto</label><input type="range" id="gam" min="3" max="30" value="12"><output class="mono" id="gamV"></output></div>
+      <p class="desc" style="min-height:0">Il microfono lavora senza regolazione automatica del volume: suoni deboli e forti restano confrontabili.</p>
     </div>
 
     <div class="plate">
@@ -112,13 +115,16 @@ select{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#0
 
     <div class="plate">
       <h2>Esporta</h2>
-      <div class="btns">
+      <div class="row"><label for="nm">Nome</label><input type="text" id="nm" placeholder="per esempio frigo" style="grid-column:2/4" autocomplete="off"></div>
+      <div class="btns" style="margin-top:10px">
         <button class="main" id="png">PNG alta risoluzione</button>
       </div>
       <label class="chk" style="margin-top:8px"><input type="checkbox" id="transp"> Sfondo trasparente</label>
       <label class="chk"><input type="checkbox" id="axes"> Scale di tempo e frequenza</label>
+      <label class="chk"><input type="checkbox" id="domOn"> Segna la frequenza dominante</label>
+      <div class="row"><label for="acc">Colore</label><input type="color" id="acc" value="#c6ff00" style="grid-column:2/4" aria-label="Colore della linea della frequenza dominante"></div>
       <p class="desc mono" id="expInfo" style="min-height:0;margin-top:4px"></p>
-      <p class="desc" style="min-height:0;margin-top:4px">Con lo sfondo trasparente l'intensità diventa trasparenza: il PNG si appoggia su qualsiasi fondo in InDesign.</p>
+      <p class="desc" style="min-height:0;margin-top:4px">Il file si chiama con il nome scelto e la frequenza dominante, per esempio frigo_62Hz. Con lo sfondo trasparente l'intensità diventa trasparenza: il PNG si appoggia su qualsiasi fondo in InDesign.</p>
     </div>
 
     <div class="plate" style="grid-column:1/-1">
@@ -132,7 +138,7 @@ select{width:100%;font:16px "Recursive",sans-serif;min-height:44px;background:#0
         <div class="row"><label for="fmax">Freq. massima</label><input type="range" id="fmax" min="10" max="200" value="80"><output class="mono" id="fmaxV"></output></div>
         <div class="row"><label for="grain">Grana</label><input type="range" id="grain" min="0" max="100" value="0"><output class="mono" id="grainV"></output></div>
       </div>
-      <p class="desc" style="min-height:0">Soglia, gamma, contrasto, colori e grana ridisegnano anche quello che è già sul foglio. Formato, scala, risoluzione, durata e frequenza ripartono da un foglio pulito.</p>
+      <p class="desc" style="min-height:0">Il foglio parte da 20 Hz. Soglia, gamma, contrasto, colori e grana ridisegnano anche quello che è già sul foglio. Formato, scala, risoluzione, durata e frequenza ripartono da un foglio pulito.</p>
     </div>
   </div>
 </main>
@@ -154,18 +160,19 @@ const DESC={
   fix:'Lo spettro resta sul foglio. Quando il foglio è pieno la registrazione si ferma.',
   con:'A ogni passaggio completo il foglio vecchio si sfoca, si sposta e sbiadisce, e il nuovo suono si scrive sopra.'
 };
-const ROWS=512,FADE=4000,DBMIN=-140,DBSPAN=140,FMIN=40;
-const opt={mode:'fix',floor:-100,range:65,gam:1.2,inv:false,fmt:FORMATS[0],transp:false,axes:false,scale:'log',fft:2048,dur:12,fmax:8000,grain:0};
+const ROWS=512,FADE=4000,DBMIN=-140,DBSPAN=140,FMIN=20;
+const opt={mode:'fix',floor:-100,range:65,gam:1.2,inv:false,fmt:FORMATS[0],transp:false,axes:false,scale:'log',fft:2048,dur:12,fmax:8000,grain:0,dom:false,acc:'#c6ff00',name:''};
 let COLS=0,CPS=60,data,colT,dc=document.createElement('canvas'),dctx=dc.getContext('2d'),lut=new Uint8ClampedArray(256);
 let head=0,colAcc=0,passes=0,elapsed=0,full=false,written=0,rowMap=null,mapSr=0,mapFft=0;
 let W=0,H=0,dpr=1,geo={x:0,y:0,w:0,h:0};
 let actx=null,analyser=null,srcNode=null,stream=null,running=false,lastT=0,fbuf=null,fadeAllUntil=0,needRecolor=false;
+let accP=null,accSr=44100,accFft=2048;
 
 // ---- dati del foglio ----
 function alloc(){
   CPS=Math.min(60,4000/opt.dur);COLS=Math.max(60,Math.round(opt.dur*CPS));
   data=new Uint8Array(COLS*ROWS);colT=new Float64Array(COLS);
-  dc.width=COLS;dc.height=ROWS;head=0;colAcc=0;passes=0;elapsed=0;full=false;written=0;rowMap=null;
+  dc.width=COLS;dc.height=ROWS;head=0;colAcc=0;passes=0;elapsed=0;full=false;written=0;rowMap=null;accP=null;
   buildLut();recolorAll();
 }
 function buildLut(){
@@ -250,6 +257,25 @@ function writeColumns(spec,sr,fft,dt){
   if(n)recolorRange(start,n);
 }
 
+// ---- frequenza dominante dell'intera registrazione ----
+// somma l'energia di ogni banda di frequenza su tutto il tempo scritto sul foglio
+function accumulate(spec,sr,fft){
+  if(full)return;
+  if(!accP||accSr!==sr||accFft!==fft||accP.length!==spec.length){accP=new Float64Array(spec.length);accSr=sr;accFft=fft}
+  const binHz=sr/fft,fmax=Math.min(opt.fmax,sr/2);
+  const a=Math.max(1,Math.ceil(FMIN/binHz)),b=Math.min(spec.length-2,Math.floor(fmax/binHz));
+  for(let k=a;k<=b;k++)if(spec[k]>opt.floor)accP[k]+=Math.pow(10,spec[k]/10);
+}
+function dominant(){
+  if(!accP)return 0;
+  let m=0,mi=0;
+  for(let k=1;k<accP.length-1;k++)if(accP[k]>m){m=accP[k];mi=k}
+  if(m<=0)return 0;
+  const y0=accP[mi-1],y1=accP[mi],y2=accP[mi+1],den=y0-2*y1+y2;
+  const d=den?Math.max(-0.5,Math.min(0.5,0.5*(y0-y2)/den)):0;
+  return Math.round((mi+d)*accSr/accFft);
+}
+
 // ---- consumo: la copia della copia ----
 function degrade(){
   const src=data,out=new Uint8Array(src.length);
@@ -319,15 +345,20 @@ function grainOverlay(c,g,transp){
 
 // ---- scale di tempo e frequenza ----
 function fmtHz(f){return f>=1000?(f/1000).toString().replace('.',',')+' kHz':f+' Hz'}
+function curFmax(){return Math.min(opt.fmax,(actx?actx.sampleRate:accSr)/2)}
+function freqY(g,f){
+  const fmax=curFmax();
+  const t=opt.scale==='log'?Math.log(f/FMIN)/Math.log(fmax/FMIN):f/fmax;
+  return g.y+g.h*(1-t);
+}
 function drawAxes(c,g,fontPx){
-  const col=colors(),fmax=Math.min(opt.fmax,(actx?actx.sampleRate:44100)/2);
+  const col=colors(),fmax=curFmax();
   c.save();c.fillStyle=c.strokeStyle=col.ink;c.globalAlpha=0.85;
   c.font=`400 ${fontPx}px "Recursive", sans-serif`;c.textAlign='right';c.textBaseline='middle';c.lineWidth=Math.max(1,fontPx/12);
-  const ticks=opt.scale==='log'?[50,100,200,500,1000,2000,5000,10000,20000]:(()=>{const st=fmax>12000?4000:fmax>6000?2000:fmax>2500?1000:500;const a=[];for(let f=0;f<=fmax;f+=st)a.push(f);return a})();
+  const ticks=opt.scale==='log'?[20,50,100,200,500,1000,2000,5000,10000,20000]:(()=>{const st=fmax>12000?4000:fmax>6000?2000:fmax>2500?1000:500;const a=[];for(let f=0;f<=fmax;f+=st)a.push(f);return a})();
   for(const f of ticks){
     if(f>fmax||(opt.scale==='log'&&f<FMIN))continue;
-    const t=opt.scale==='log'?Math.log(f/FMIN)/Math.log(fmax/FMIN):f/fmax;
-    const y=g.y+g.h*(1-t);
+    const y=freqY(g,f);
     c.beginPath();c.moveTo(g.x-fontPx*0.9,y);c.lineTo(g.x-fontPx*0.3,y);c.stroke();
     c.fillText(fmtHz(f),g.x-fontPx*1.2,y);
   }
@@ -338,6 +369,20 @@ function drawAxes(c,g,fontPx){
     c.beginPath();c.moveTo(x,g.y+g.h+fontPx*0.3);c.lineTo(x,g.y+g.h+fontPx*0.9);c.stroke();
     c.fillText(s+' s',x,g.y+g.h+fontPx*1.2);
   }
+  c.restore();
+}
+// linea della frequenza dominante, nel colore di accento
+function drawDom(c,g,fontPx){
+  if(!opt.dom)return;
+  const f=dominant();if(!f||f<FMIN||f>curFmax())return;
+  const y=freqY(g,f);
+  c.save();c.strokeStyle=c.fillStyle=opt.acc;c.globalAlpha=1;
+  c.lineWidth=Math.max(1,fontPx/9);
+  c.beginPath();c.moveTo(g.x,y);c.lineTo(g.x+g.w,y);c.stroke();
+  c.font=`500 ${fontPx}px "Recursive", sans-serif`;c.textAlign='right';
+  const above=y-g.y>fontPx*1.6;
+  c.textBaseline=above?'bottom':'top';
+  c.fillText(fmtHz(f),g.x+g.w-fontPx*0.4,above?y-fontPx*0.3:y+fontPx*0.3);
   c.restore();
 }
 
@@ -362,6 +407,7 @@ function render(){
   ctx.drawImage(dc,geo.x,geo.y,geo.w,geo.h);
   grainOverlay(ctx,geo,false);
   if(opt.axes)drawAxes(ctx,geo,Math.max(9*dpr,sw*0.012));
+  drawDom(ctx,geo,Math.max(10*dpr,sw*0.014));
   if(running&&!full){
     const x=geo.x+geo.w*head/COLS;
     ctx.fillStyle=col.ink;ctx.globalAlpha=.45;ctx.fillRect(x,geo.y,1.5*dpr,geo.h);ctx.globalAlpha=1;
@@ -374,6 +420,7 @@ function frame(){
     const dt=Math.min(0.1,(now-lastT)/1000);lastT=now;
     if(dt>0){
       analyser.getFloatFrequencyData(fbuf);
+      accumulate(fbuf,actx.sampleRate,analyser.fftSize);
       writeColumns(fbuf,actx.sampleRate,analyser.fftSize,dt);
       let pk=-Infinity,pi=0;for(let i=2;i<fbuf.length;i++)if(fbuf[i]>pk){pk=fbuf[i];pi=i}
       $('peak').textContent=pk>opt.floor+6?fmtHz(Math.round(pi*actx.sampleRate/analyser.fftSize)):'–';
@@ -389,6 +436,7 @@ function updRead(){
   $('time').textContent=elapsed.toFixed(1).replace('.',',')+' s';
   $('fill').textContent=Math.round((full?COLS:head)/COLS*100)+'%';
   $('pass').textContent=passes;
+  const d=dominant();$('domV').textContent=d?fmtHz(d):'–';
 }
 
 // ---- audio ----
@@ -415,7 +463,7 @@ $('mic').addEventListener('click',async()=>{
   try{
     if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no');
     await ensureCtx();
-    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:true}});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
     srcNode=actx.createMediaStreamSource(stream);srcNode.connect(analyser);
     if(startRun('In ascolto'))say('In ascolto. Prova a fischiare: vedrai una linea sola e netta.');
   }catch(e){
@@ -431,6 +479,7 @@ $('file').addEventListener('change',async ev=>{
     const an=analyser;
     src.onended=()=>{if(srcNode===src){stopAll();say('Fine del file.')}try{an.disconnect()}catch(e){}};
     srcNode=src;
+    if(!$('nm').value.trim()){const base=f.name.replace(/\.[^.]+$/,'');$('nm').value=base;opt.name=base}
     if(startRun('Riproduzione')){src.start();say('Sto scrivendo «'+f.name.slice(0,60)+'».')}
   }catch(e){say('Non riesco a leggere questo file. Prova con un MP3 o un WAV.',true)}
   ev.target.value='';
@@ -461,6 +510,9 @@ $('fmt').addEventListener('change',e=>{opt.fmt=FORMATS.find(f=>f.id===e.target.v
 $('inv').addEventListener('change',e=>{opt.inv=e.target.value==='1';tiles=null;needRecolor=true});
 $('transp').addEventListener('change',e=>opt.transp=e.target.checked);
 $('axes').addEventListener('change',e=>opt.axes=e.target.checked);
+$('domOn').addEventListener('change',e=>opt.dom=e.target.checked);
+$('acc').addEventListener('input',e=>opt.acc=e.target.value);
+$('nm').addEventListener('input',e=>opt.name=e.target.value);
 function setMode(m,init){
   const prev=opt.mode;opt.mode=m;$('desc').textContent=DESC[m];
   document.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));
@@ -480,6 +532,11 @@ async function save(blob,name){
   catch(e){say('Questo browser non permette di scaricare il file da qui.',true)}
 }
 function stamp(){const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds())}
+function fileName(){
+  const base=(opt.name||'').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'spettrogramma';
+  const d=dominant();
+  return base+(d?'_'+d+'Hz':'')+'_'+stamp()+'.png';
+}
 $('png').addEventListener('click',async()=>{
   try{await document.fonts.load('400 40px "Recursive"')}catch(e){}
   const f=opt.fmt,c=document.createElement('canvas');c.width=f.w;c.height=f.h;
@@ -501,7 +558,9 @@ $('png').addEventListener('click',async()=>{
   g.drawImage(src,sg.x,sg.y,sg.w,sg.h);
   grainOverlay(g,sg,opt.transp);
   if(opt.axes)drawAxes(g,sg,f.w*0.012);
-  c.toBlob(b=>save(b,'spettrogramma-'+stamp()+'.png'),'image/png');
+  drawDom(g,sg,f.w*0.014);
+  const name=fileName();
+  c.toBlob(b=>save(b,name),'image/png');
 });
 
 // ---- esempio all'apertura: piccola FFT per un segnale sintetico ----
@@ -526,6 +585,7 @@ function demo(){
     for(let i=0;i<N;i++){const w=0.5-0.5*Math.cos(2*Math.PI*i/(N-1));re[i]=sig(t-(N-i)/sr)*w;im[i]=0}
     fftMag(re,im);
     for(let k=0;k<N/2;k++){const m=Math.hypot(re[k],im[k])/N*2;spec[k]=20*Math.log10(m+1e-12)-22}
+    accumulate(spec,sr,N);
     writeColumns(spec,sr,N,dt);t+=dt;elapsed+=dt;
   }
   rowMap=null;updRead();
